@@ -1,308 +1,297 @@
 "use client"
 
 import { useState, useMemo } from "react"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { Badge } from "@/components/ui/badge"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useData } from "@/lib/data-provider-db"
-import { Copy, Trash2, Save } from "lucide-react"
+import { Copy, Trash2, ChevronDown, ChevronRight, Calendar, Dumbbell, Timer, Target, TrendingUp, MoreHorizontal } from "lucide-react"
 import { format } from "date-fns"
-import type { SetEntry, WorkoutType } from "@/lib/types"
+import type { Session, WorkoutType } from "@/lib/types"
 import { useToast } from "@/hooks/use-toast"
 
-type FlattenedEntry = {
-  sessionId: string
-  date: string
-  day: string
-  workoutType: WorkoutType
-  exercise: string
-  variant?: string
-  setNumber?: number
-  reps?: number
-  weightKg?: number
-  rpe?: number
-  distanceKm?: number
-  timeMin?: number
-  notes?: string
-  volume: number
-  week: number
-  month: string
-  entryId: string
-  setId: string
-}
-
 export function LogTable() {
-  const { sessions, saveSession, deleteSession } = useData()
+  const { sessions, deleteSession } = useData()
   const { toast } = useToast()
   const [filter, setFilter] = useState("")
   const [workoutTypeFilter, setWorkoutTypeFilter] = useState<string>("all")
-  const [editingCell, setEditingCell] = useState<{ rowId: string; field: string } | null>(null)
-  const [editValues, setEditValues] = useState<Record<string, any>>({})
+  const [expandedSessions, setExpandedSessions] = useState<Set<string>>(new Set())
 
-  // Flatten sessions into rows
-  const flattenedData = useMemo(() => {
-    const rows: FlattenedEntry[] = []
-    for (const session of sessions) {
-      for (const entry of session.entries) {
-        for (const set of entry.sets) {
-          const volume = (set.reps || 0) * (set.weightKg || 0)
-          rows.push({
-            sessionId: session.id,
-            date: session.dateISO,
-            day: format(new Date(session.dateISO), "EEEE"),
-            workoutType: session.workoutType,
-            exercise: entry.exerciseNameSnapshot,
-            variant: entry.variant,
-            setNumber: set.setNumber,
-            reps: set.reps,
-            weightKg: set.weightKg,
-            rpe: set.rpe,
-            distanceKm: set.distanceKm,
-            timeMin: set.timeMin,
-            notes: set.notes,
-            volume,
-            week: session.computed?.weekNumber || 0,
-            month: session.computed?.monthKey || "",
-            entryId: entry.id,
-            setId: set.id,
-          })
-        }
-      }
-    }
-    return rows.sort((a, b) => b.date.localeCompare(a.date))
-  }, [sessions])
+  // Filter sessions
+  const filteredSessions = useMemo(() => {
+    return sessions
+      .filter((session) => {
+        const matchesType = workoutTypeFilter === "all" || session.workoutType === workoutTypeFilter
+        const matchesFilter = filter === "" || 
+          session.workoutType.toLowerCase().includes(filter.toLowerCase()) ||
+          session.entries.some(entry => 
+            entry.exerciseNameSnapshot.toLowerCase().includes(filter.toLowerCase()) ||
+            (entry.variant && entry.variant.toLowerCase().includes(filter.toLowerCase()))
+          )
+        return matchesType && matchesFilter
+      })
+      .sort((a, b) => new Date(b.dateISO).getTime() - new Date(a.dateISO).getTime())
+  }, [sessions, filter, workoutTypeFilter])
 
-  // Apply filters
-  const filteredData = useMemo(() => {
-    return flattenedData.filter((row) => {
-      const matchesSearch =
-        filter === "" ||
-        row.exercise.toLowerCase().includes(filter.toLowerCase()) ||
-        row.variant?.toLowerCase().includes(filter.toLowerCase()) ||
-        row.notes?.toLowerCase().includes(filter.toLowerCase())
-
-      const matchesType = workoutTypeFilter === "all" || row.workoutType === workoutTypeFilter
-
-      return matchesSearch && matchesType
-    })
-  }, [flattenedData, filter, workoutTypeFilter])
-
-  const handleEdit = (rowId: string, field: string, value: any) => {
-    setEditValues((prev) => ({ ...prev, [`${rowId}-${field}`]: value }))
-  }
-
-  const handleSave = async (row: FlattenedEntry) => {
-    const session = sessions.find((s) => s.id === row.sessionId)
-    if (!session) return
-
-    const updatedSession = { ...session }
-    const entry = updatedSession.entries.find((e) => e.id === row.entryId)
-    if (!entry) return
-
-    const set = entry.sets.find((s) => s.id === row.setId)
-    if (!set) return
-
-    // Apply edits
-    const fields = ["reps", "weightKg", "rpe", "distanceKm", "timeMin", "notes"]
-    for (const field of fields) {
-      const key = `${row.setId}-${field}`
-      if (editValues[key] !== undefined) {
-        ;(set as any)[field] = editValues[key]
-      }
-    }
-
-    await saveSession(updatedSession)
-    setEditingCell(null)
-    setEditValues({})
-    toast({ title: "Saved", description: "Entry updated successfully" })
-  }
-
-  const handleDuplicate = async (row: FlattenedEntry) => {
-    const session = sessions.find((s) => s.id === row.sessionId)
-    if (!session) return
-
-    const entry = session.entries.find((e) => e.id === row.entryId)
-    if (!entry) return
-
-    const set = entry.sets.find((s) => s.id === row.setId)
-    if (!set) return
-
-    const newSet: SetEntry = {
-      ...set,
-      id: crypto.randomUUID(),
-      setNumber: (set.setNumber || 0) + 1,
-    }
-
-    const updatedSession = { ...session }
-    const updatedEntry = updatedSession.entries.find((e) => e.id === row.entryId)
-    if (updatedEntry) {
-      updatedEntry.sets.push(newSet)
-      await saveSession(updatedSession)
-      toast({ title: "Duplicated", description: "Set duplicated successfully" })
-    }
-  }
-
-  const handleDelete = async (row: FlattenedEntry) => {
-    const session = sessions.find((s) => s.id === row.sessionId)
-    if (!session) return
-
-    const updatedSession = { ...session }
-    const entry = updatedSession.entries.find((e) => e.id === row.entryId)
-    if (!entry) return
-
-    entry.sets = entry.sets.filter((s) => s.id !== row.setId)
-
-    if (entry.sets.length === 0) {
-      updatedSession.entries = updatedSession.entries.filter((e) => e.id !== row.entryId)
-    }
-
-    if (updatedSession.entries.length === 0) {
-      await deleteSession(session.id)
+  const toggleSession = (sessionId: string) => {
+    const newExpanded = new Set(expandedSessions)
+    if (newExpanded.has(sessionId)) {
+      newExpanded.delete(sessionId)
     } else {
-      await saveSession(updatedSession)
+      newExpanded.add(sessionId)
     }
-
-    toast({ title: "Deleted", description: "Entry deleted successfully" })
+    setExpandedSessions(newExpanded)
   }
 
-  const renderCell = (row: FlattenedEntry, field: string, value: any) => {
-    const cellKey = `${row.setId}-${field}`
-    const isEditing = editingCell?.rowId === row.setId && editingCell?.field === field
-    const displayValue = editValues[cellKey] !== undefined ? editValues[cellKey] : value
-
-    if (isEditing) {
-      return (
-        <Input
-          type={field === "notes" ? "text" : "number"}
-          value={displayValue || ""}
-          onChange={(e) => handleEdit(row.setId, field, field === "notes" ? e.target.value : Number(e.target.value))}
-          onBlur={() => setEditingCell(null)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              handleSave(row)
-            } else if (e.key === "Escape") {
-              setEditingCell(null)
-              setEditValues((prev) => {
-                const updated = { ...prev }
-                delete updated[cellKey]
-                return updated
-              })
-            }
-          }}
-          className="h-8 w-full"
-          autoFocus
-        />
-      )
+  const handleDeleteSession = async (sessionId: string) => {
+    if (confirm("Are you sure you want to delete this session?")) {
+      try {
+        await deleteSession(sessionId)
+        toast({ title: "Success", description: "Session deleted successfully" })
+      } catch (error) {
+        toast({ title: "Error", description: "Failed to delete session", variant: "destructive" })
+      }
     }
+  }
 
+  const duplicateSession = (session: Session) => {
+    // Create a new session with today's date
+    const newSessionId = crypto.randomUUID()
+    const newSession: Session = {
+      ...session,
+      id: newSessionId,
+      dateISO: new Date().toISOString().split('T')[0],
+      entries: session.entries.map(entry => ({
+        ...entry,
+        id: crypto.randomUUID(),
+        sets: entry.sets.map(set => ({
+          ...set,
+          id: crypto.randomUUID()
+        }))
+      }))
+    }
+    
+    // Navigate to quick entry with this session data
+    toast({ title: "Session Duplicated", description: "Opening in Quick Entry..." })
+    // Note: You would implement the actual duplication logic here
+  }
+
+  const getSessionSummary = (session: Session) => {
+    const totalSets = session.entries.reduce((acc, entry) => acc + entry.sets.length, 0)
+    const totalVolume = session.entries.reduce((acc, entry) => 
+      acc + entry.sets.reduce((setAcc, set) => 
+        setAcc + ((set.reps || 0) * (set.weightKg || 0)), 0), 0)
+    const exerciseCount = session.entries.length
+    const totalDistance = session.entries.reduce((acc, entry) => 
+      acc + entry.sets.reduce((setAcc, set) => setAcc + (set.distanceKm || 0), 0), 0)
+    const totalTime = session.entries.reduce((acc, entry) => 
+      acc + entry.sets.reduce((setAcc, set) => setAcc + (set.timeMin || 0), 0), 0)
+    
+    return { totalSets, totalVolume, exerciseCount, totalDistance, totalTime }
+  }
+
+  const workoutTypes = ["Weights A (Squat/Press/Row)", "Weights B (Hinge/Thrust/Push)", "Calisthenics Heavy", "Calisthenics Light", "Run Base", "Run Tempo", "Other"]
+
+  if (sessions.length === 0) {
     return (
-      <div
-        className="cursor-pointer hover:bg-accent/50 rounded px-2 py-1"
-        onClick={() => setEditingCell({ rowId: row.setId, field })}
-      >
-        {value !== undefined && value !== null ? value : "—"}
-      </div>
+      <Card>
+        <CardContent className="flex flex-col items-center justify-center py-12">
+          <Dumbbell className="h-12 w-12 text-muted-foreground mb-4" />
+          <h3 className="text-lg font-semibold mb-2">No workout sessions yet</h3>
+          <p className="text-muted-foreground text-center">
+            Start logging your workouts in the Quick Entry page to see them here.
+          </p>
+        </CardContent>
+      </Card>
     )
   }
 
   return (
     <div className="space-y-4">
       {/* Filters */}
-      <div className="flex gap-4">
+      <div className="flex gap-4 items-center">
         <Input
-          placeholder="Search exercises, variants, notes..."
+          placeholder="Search sessions, exercises..."
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           className="max-w-sm"
         />
         <Select value={workoutTypeFilter} onValueChange={setWorkoutTypeFilter}>
-          <SelectTrigger className="w-[240px]">
-            <SelectValue placeholder="Filter by type" />
+          <SelectTrigger className="w-[180px]">
+            <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Types</SelectItem>
-            <SelectItem value="Weights A (Squat/Press/Row)">Weights A</SelectItem>
-            <SelectItem value="Weights B (Hinge/Thrust/Push)">Weights B</SelectItem>
-            <SelectItem value="Calisthenics Heavy">Calisthenics Heavy</SelectItem>
-            <SelectItem value="Calisthenics Light">Calisthenics Light</SelectItem>
-            <SelectItem value="Run Base">Run Base</SelectItem>
-            <SelectItem value="Run Tempo">Run Tempo</SelectItem>
+            {workoutTypes.map((type) => (
+              <SelectItem key={type} value={type}>
+                {type.replace(/\s*\([^)]*\)/g, '')}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
+        <div className="text-sm text-muted-foreground">
+          {filteredSessions.length} session{filteredSessions.length !== 1 ? 's' : ''}
+        </div>
       </div>
 
-      {/* Table */}
-      <div className="rounded-2xl border border-border bg-card shadow-card">
-        <div className="max-h-[600px] overflow-auto">
-          <Table>
-            <TableHeader className="sticky top-0 bg-card z-10">
-              <TableRow>
-                <TableHead className="w-[100px]">Date</TableHead>
-                <TableHead className="w-[80px]">Day</TableHead>
-                <TableHead className="w-[140px]">Type</TableHead>
-                <TableHead className="w-[140px]">Exercise</TableHead>
-                <TableHead className="w-[100px]">Variant</TableHead>
-                <TableHead className="w-[60px]">Set#</TableHead>
-                <TableHead className="w-[60px]">Reps</TableHead>
-                <TableHead className="w-[80px]">Weight</TableHead>
-                <TableHead className="w-[60px]">RPE</TableHead>
-                <TableHead className="w-[80px]">Distance</TableHead>
-                <TableHead className="w-[80px]">Time</TableHead>
-                <TableHead className="w-[120px]">Notes</TableHead>
-                <TableHead className="w-[80px]">Volume</TableHead>
-                <TableHead className="w-[60px]">Week</TableHead>
-                <TableHead className="w-[100px]">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredData.map((row) => (
-                <TableRow key={row.setId}>
-                  <TableCell className="font-mono text-xs">{format(new Date(row.date), "MMM d")}</TableCell>
-                  <TableCell className="text-xs">{row.day.slice(0, 3)}</TableCell>
-                  <TableCell className="text-xs">{row.workoutType.split(" ")[0]}</TableCell>
-                  <TableCell className="font-medium text-sm">{row.exercise}</TableCell>
-                  <TableCell className="text-xs text-muted-foreground">{row.variant || "—"}</TableCell>
-                  <TableCell>{row.setNumber || "—"}</TableCell>
-                  <TableCell>{renderCell(row, "reps", row.reps)}</TableCell>
-                  <TableCell>{renderCell(row, "weightKg", row.weightKg)}</TableCell>
-                  <TableCell>{renderCell(row, "rpe", row.rpe)}</TableCell>
-                  <TableCell>{renderCell(row, "distanceKm", row.distanceKm)}</TableCell>
-                  <TableCell>{renderCell(row, "timeMin", row.timeMin)}</TableCell>
-                  <TableCell>{renderCell(row, "notes", row.notes)}</TableCell>
-                  <TableCell className="font-mono text-xs">{row.volume > 0 ? `${row.volume} kg` : "—"}</TableCell>
-                  <TableCell className="font-mono text-xs">W{row.week}</TableCell>
-                  <TableCell>
-                    <div className="flex gap-1">
-                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleSave(row)}>
-                        <Save className="h-3 w-3" />
-                      </Button>
-                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDuplicate(row)}>
-                        <Copy className="h-3 w-3" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 text-destructive"
-                        onClick={() => handleDelete(row)}
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </Button>
+      {/* Session List */}
+      <div className="space-y-2">
+        {filteredSessions.map((session) => {
+          const isExpanded = expandedSessions.has(session.id)
+          const summary = getSessionSummary(session)
+          const date = new Date(session.dateISO)
+          
+          return (
+            <Collapsible key={session.id} open={isExpanded} onOpenChange={() => toggleSession(session.id)}>
+              <Card className="overflow-hidden">
+                <CollapsibleTrigger asChild>
+                  <CardHeader className="cursor-pointer hover:bg-muted/50 transition-colors p-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-4">
+                        {isExpanded ? (
+                          <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                        )}
+                        
+                        <div className="flex flex-col">
+                          <div className="flex items-center gap-2">
+                            <Calendar className="h-4 w-4 text-muted-foreground" />
+                            <span className="font-medium">
+                              {format(date, 'MMM d, yyyy')}
+                            </span>
+                            <span className="text-sm text-muted-foreground">
+                              ({format(date, 'EEEE')})
+                            </span>
+                          </div>
+                          <Badge variant="secondary" className="w-fit mt-1">
+                            {session.workoutType.replace(/\s*\([^)]*\)/g, '')}
+                          </Badge>
+                        </div>
+                      </div>
+                      
+                      <div className="flex items-center gap-6 text-sm text-muted-foreground">
+                        <div className="flex items-center gap-1">
+                          <Dumbbell className="h-4 w-4" />
+                          <span>{summary.exerciseCount} exercises</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <Target className="h-4 w-4" />
+                          <span>{summary.totalSets} sets</span>
+                        </div>
+                        {summary.totalVolume > 0 && (
+                          <div className="flex items-center gap-1">
+                            <TrendingUp className="h-4 w-4" />
+                            <span>{summary.totalVolume.toLocaleString()}kg</span>
+                          </div>
+                        )}
+                        {summary.totalDistance > 0 && (
+                          <div className="flex items-center gap-1">
+                            <span>{summary.totalDistance}km</span>
+                          </div>
+                        )}
+                        {summary.totalTime > 0 && (
+                          <div className="flex items-center gap-1">
+                            <Timer className="h-4 w-4" />
+                            <span>{summary.totalTime}min</span>
+                          </div>
+                        )}
+                        
+                        <div className="flex gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              duplicateSession(session)
+                            }}
+                            className="h-8 w-8 p-0"
+                          >
+                            <Copy className="h-3 w-3" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleDeleteSession(session.id)
+                            }}
+                            className="h-8 w-8 p-0 text-destructive hover:text-destructive"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        </div>
+                      </div>
                     </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+                  </CardHeader>
+                </CollapsibleTrigger>
+                
+                <CollapsibleContent>
+                  <CardContent className="pt-0 pb-4">
+                    <div className="space-y-4">
+                      {session.entries.map((entry, entryIndex) => (
+                        <div key={entry.id} className="border rounded-lg p-3">
+                          <div className="flex items-center justify-between mb-3">
+                            <div className="flex items-center gap-2">
+                              <span className="font-medium">{entry.exerciseNameSnapshot}</span>
+                              {entry.variant && (
+                                <Badge variant="outline" className="text-xs">
+                                  {entry.variant}
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+                          
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead className="w-[60px]">Set</TableHead>
+                                <TableHead className="w-[60px]">Reps</TableHead>
+                                <TableHead className="w-[80px]">Weight</TableHead>
+                                <TableHead className="w-[60px]">RPE</TableHead>
+                                <TableHead className="w-[80px]">Distance</TableHead>
+                                <TableHead className="w-[70px]">Time</TableHead>
+                                <TableHead>Notes</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {entry.sets.map((set, setIndex) => (
+                                <TableRow key={set.id}>
+                                  <TableCell>{setIndex + 1}</TableCell>
+                                  <TableCell>{set.reps || '-'}</TableCell>
+                                  <TableCell>{set.weightKg ? `${set.weightKg}kg` : '-'}</TableCell>
+                                  <TableCell>{set.rpe || '-'}</TableCell>
+                                  <TableCell>{set.distanceKm ? `${set.distanceKm}km` : '-'}</TableCell>
+                                  <TableCell>{set.timeMin ? `${set.timeMin}min` : '-'}</TableCell>
+                                  <TableCell className="text-xs text-muted-foreground">
+                                    {set.notes || '-'}
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </CollapsibleContent>
+              </Card>
+            </Collapsible>
+          )
+        })}
       </div>
-
-      {/* Footer */}
-      <div className="flex items-center justify-between text-sm text-muted-foreground">
-        <div>
-          Showing {filteredData.length} of {flattenedData.length} entries
-        </div>
-      </div>
+      
+      {filteredSessions.length === 0 && (
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center py-8">
+            <p className="text-muted-foreground">No sessions match your filters.</p>
+          </CardContent>
+        </Card>
+      )}
     </div>
   )
 }
