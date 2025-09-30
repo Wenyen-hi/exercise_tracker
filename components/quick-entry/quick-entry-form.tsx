@@ -239,6 +239,13 @@ export function QuickEntryForm({ initialDate }: { initialDate?: Date }) {
   const [rows, setRows] = useState<ExerciseRow[]>([])
   const [isSaving, setIsSaving] = useState(false)
 
+  // Update date when initialDate prop changes
+  useEffect(() => {
+    if (initialDate) {
+      setDate(initialDate)
+    }
+  }, [initialDate])
+
   // Load most recent session or template when workout type changes
   useEffect(() => {
     if (rows.length > 0) return // Don't overwrite existing data
@@ -429,7 +436,7 @@ export function QuickEntryForm({ initialDate }: { initialDate?: Date }) {
 
     const session = {
       id: crypto.randomUUID(),
-      dateISO: date.toISOString().split("T")[0],
+      dateISO: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`,
       workoutType,
       entries,
     }
@@ -497,8 +504,8 @@ export function QuickEntryForm({ initialDate }: { initialDate?: Date }) {
                 <Input
                   id="date"
                   type="date"
-                  value={date.toISOString().split("T")[0]}
-                  onChange={(e) => setDate(new Date(e.target.value))}
+                  value={`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`}
+                  onChange={(e) => setDate(new Date(e.target.value + 'T00:00:00'))}
                 />
               </div>
               <div className="space-y-2">

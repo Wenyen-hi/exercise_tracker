@@ -44,7 +44,8 @@ export function CalendarGrid() {
     const currentDate = new Date(startDate)
 
     for (let i = 0; i < 42; i++) {
-      const dateISO = currentDate.toISOString().split("T")[0]
+      // Create dateISO in local timezone to avoid timezone issues
+      const dateISO = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}-${String(currentDate.getDate()).padStart(2, '0')}`
       const daySessions = sessions.filter((s) => s.dateISO === dateISO)
 
       cells.push({
@@ -76,7 +77,9 @@ export function CalendarGrid() {
 
   const handleQuickEntry = () => {
     if (!selectedDay) return
+    console.log('Navigating to quick entry with date:', selectedDay.dateISO)
     router.push(`/quick-entry?date=${selectedDay.dateISO}`)
+    setIsDrawerOpen(false)
   }
 
   // Count session types for a day
@@ -107,7 +110,10 @@ export function CalendarGrid() {
           {calendarDays.map((day) => {
             const totalSets = day.sessions.reduce((sum, s) => sum + (s.computed?.totalSets || 0), 0)
             const sessionCounts = getSessionTypeCounts(day.sessions)
-            const isToday = day.dateISO === new Date().toISOString().split("T")[0]
+            // Fix timezone issue by creating date in local timezone
+            const today = new Date()
+            const todayISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+            const isToday = day.dateISO === todayISO
 
             return (
               <button

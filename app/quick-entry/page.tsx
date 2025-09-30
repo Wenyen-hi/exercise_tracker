@@ -3,10 +3,22 @@
 import { AppSidebar } from "@/components/app-sidebar"
 import { TopBar } from "@/components/top-bar"
 import { QuickEntryForm } from "@/components/quick-entry/quick-entry-form"
-import { useState } from "react"
+import { useState, useEffect } from "react"
+import { useSearchParams } from "next/navigation"
 
 export default function QuickEntryPage() {
+  const searchParams = useSearchParams()
   const [selectedDate, setSelectedDate] = useState(new Date())
+
+  useEffect(() => {
+    const dateParam = searchParams.get('date')
+    if (dateParam) {
+      const parsedDate = new Date(dateParam + 'T00:00:00')
+      if (!isNaN(parsedDate.getTime())) {
+        setSelectedDate(parsedDate)
+      }
+    }
+  }, [searchParams])
 
   return (
     <div className="flex min-h-screen">
